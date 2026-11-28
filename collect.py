@@ -13,6 +13,7 @@ URL = "https://www.betpawa.cm/api/sportsbook/virtual/v3/events/list/by-round/%d"
 HDR = ["-H", "x-pawa-brand: betpawa-cameroon", "-H", "accept: application/x-protobuf",
        "-H", "x-pawa-language: fr", "-H", "devicetype: web"]
 DATA_DIR = "data"
+EXTRA_DIR = "extra"   # cotes des autres marches (BTTS, double chance, mi-temps/fin...) hors de data/ pour ne pas casser scan.py
 STATE = "state.txt"
 COLS = ["round", "event_id", "league", "home", "away", "odds_1", "odds_X", "odds_2",
         "over_1.5", "under_1.5", "over_2.5", "under_2.5", "over_3.5", "under_3.5",
@@ -69,6 +70,7 @@ def read_event(e):
     t = [parse(x) for x in get(e, 5)]
     o["home"], o["away"] = t[0][1][2].decode(), t[1][1][2].decode()
     o["league"] = parse(get(e, 12)[0])[1][2].decode()
+    other = []
     for mk in get(e, 7):
         m = parse(mk); mid = parse(get(m, 1)[0])[0][2].decode()
         for row in get(m, 2):
@@ -79,6 +81,12 @@ def read_event(e):
                 elif mid == "5000":
                     side = "over" if d[2] == b"Plus de" else "under"
                     o[f"{side}_{d[6].decode()}"] = od
+                else:                                   # tout autre marche: id|issue|ligne|cote (sert a le reperer ensuite)
+                    try:
+                        sv = lambda x: x.decode() if isinstance(x, bytes) else str(x)
+                        other.append("|".join((mid, sv(d.get(2, b"")), sv(d.get(6, b"")), str(od))))
+                    except Exception: pass
+    if other: o["other"] = ";".join(other)
     st = get(e, 3)
     if st:
         s = parse(st[0]); o["minute"] = int(parse(get(s, 1)[0])[0][2])
@@ -99,6 +107,20 @@ def writer_for_today(cur):
     f = open(path, "a", newline=""); w = csv.DictWriter(f, COLS, extrasaction="ignore")
     if new: w.writeheader()
     return (day, w, f)
+
+def write_extra(rid, evs_odds):
+    """extra/AAAA-MM-JJ.tsv : round, event_id, autres cotes. Ne doit jamais bloquer la collecte."""
+    try:
+        rows = [(rid, e["event_id"], e["other"]) for e in evs_odds if e and e.get("other")]
+        if not rows: return
+        os.makedirs(EXTRA_DIR, exist_ok=True)
+        path = os.path.join(EXTRA_DIR, datetime.datetime.utcnow().strftime("%Y-%m-%d") + ".tsv")
+        new = not os.path.exists(path)
+        with open(path, "a", encoding="utf-8") as f:
+            if new: f.write("round\tevent_id\tother\n")
+            for r in rows: f.write("%d\t%s\t%s\n" % r)
+    except Exception as ex:
+        print("extra non ecrit:", ex, flush=True)
 
 def liste():
     r = subprocess.run(["curl", "-s", "--compressed", "-m", "20", *HDR,
@@ -158,6 +180,7 @@ def main():
                                result="1" if e["ft_home"] > e["ft_away"] else
                                       "2" if e["ft_home"] < e["ft_away"] else "X")
                     cur[1].writerow(row); n += 1
+                write_extra(rid, [odds.get(rid, {}).get(e["event_id"]) for e in evs])
                 cur[2].flush(); saved += 1; print("round", rid, "->", n, "matchs", flush=True)
                 odds.pop(rid, None); stable.pop(rid, None); since.pop(rid, None); rid += 1
                 open(STATE, "w").write(str(rid))

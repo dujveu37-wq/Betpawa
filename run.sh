@@ -5,7 +5,7 @@ git config --global user.email "collector@users.noreply.github.com"
 git rebase --abort 2>/dev/null
 git symbolic-ref -q HEAD >/dev/null || git checkout -q -B "${GITHUB_REF_NAME:-main}"
 commit() {
-  git add data state.txt 2>/dev/null
+  git add data extra state.txt 2>/dev/null
   git diff --cached --quiet && return
   git commit -qm "data $(date -u +%F\ %H:%M)"
   for i in 1 2 3; do
