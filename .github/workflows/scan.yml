@@ -13,4 +13,4 @@ jobs:
       - name: Scan en boucle
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-        run: python scan.py --loop --max-minutes 340
+        run: python scan.py data/2026-11-26.csv data/2026-11-27.csv --loop --max-minutes 340
