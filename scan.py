@@ -228,6 +228,7 @@ def report(evs, cells, rows=()):
             double.append((name, text, ["%s @%.2f (ancien %+.1f%%, recent %+.1f%%)" % (lab(m), o, 100 * mu1, 100 * mu2) for m, o, d, mu1, mu2 in pos]))
     return valid, double
 
+
 def scan(files, loop=False, max_min=340):
     rows = load(files)
     cells = table(rows)
@@ -240,18 +241,35 @@ def scan(files, loop=False, max_min=340):
         elif rid not in done:
             done.add(rid)
             print("\nround", rid, "|", len(evs), "matchs ouverts | heure UTC:", datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S"))
-            valid, double = report(evs, cells, rows)
-            # Telegram : format court uniquement. Les conditions de detection
-            # existantes (ancien ET recent positifs) restent inchangees.
-            if double:
-                for name, _text, _lines in double:
-                    match_name = name.replace("-", " vs ", 1)
-                    telegram(
-                        "⚽ DOUBLE CHANCE 12 ✅\n\nMatch : %s\n\nMiser sur 12" % match_name,
-                        chats=[PRIVATE_ID]
+            # Vazio utilise les familles réellement présentes dans l'historique
+            # et n'envoie que les marchés classés SIGNAL VALIDE.
+            candidats = []
+            for e in evs:
+                for m, cote, decision, ancien, recent in analyse(e, cells):
+                    if decision != "SIGNAL VALIDE":
+                        continue
+                    if m == "1":
+                        pari, marche = "1 — victoire de " + e["home"], "Résultat 1X2"
+                    elif m == "X":
+                        pari, marche = "X — match nul", "Résultat 1X2"
+                    elif m == "2":
+                        pari, marche = "2 — victoire de " + e["away"], "Résultat 1X2"
+                    elif m.startswith("over_"):
+                        pari, marche = "OVER " + m.split("_")[1], "Total de buts"
+                    else:
+                        pari, marche = "UNDER " + m.split("_")[1], "Total de buts"
+                    candidats.append(
+                        "⚽ %s vs %s\n🎯 PARI : %s\n📌 Marché : %s\n💰 Cote : %.2f\n📈 Rendement historique : ancien %+.1f%% | récent %+.1f%%"
+                        % (e["home"], e["away"], pari, marche, cote, ancien * 100, recent * 100)
                     )
+
+            if candidats:
+                message = "🎯 VAZIO — SIGNAUX VALIDÉS\nRound : %s\n\n%s" % (
+                    rid, "\n\n".join(candidats)
+                )
+                telegram(message, chats=[PRIVATE_ID])
             else:
-                print("Aucun signal Double Chance 1-2 : conditions ancien + recent non reunies.")
+                print("Vazio : aucun marché avec signal valide dans ce round. Aucun pari envoyé.")
         if not loop or time.time() - t0 > max_min * 60: break
         time.sleep(20)
 
