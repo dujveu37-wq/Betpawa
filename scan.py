@@ -165,7 +165,7 @@ CHAT_IDS = [x for x in os.environ.get("TELEGRAM_CHAT_IDS", "-1003545879698,72199
 PRIVATE_ID = os.environ.get("TELEGRAM_PRIVATE_ID", "7219903652")   # ton chat prive
 def telegram(text, chats=None, md=False):
     """Envoie le message aux chats donnes (par defaut: tous). Token du bot dans TELEGRAM_TOKEN."""
-    tok = os.environ.get("TELEGRAM_TOKEN") or "8152706388:AAHAHcZp39yuTyQg084rXbpChveWztlCPu0"
+    tok = os.environ.get("TELEGRAM_TOKEN")
     if not tok:
         print("(Telegram non envoye : variable TELEGRAM_TOKEN absente)"); return
     for cid in (chats or CHAT_IDS):
@@ -173,6 +173,35 @@ def telegram(text, chats=None, md=False):
             "https://api.telegram.org/bot%s/sendMessage" % tok,
             "--data-urlencode", "chat_id=" + cid, "--data-urlencode", "text=" + text] + (["-d", "parse_mode=Markdown"] if md else []), capture_output=True)
         print("Telegram", cid, ":", "envoye" if b'"ok":true' in r.stdout else "ECHEC " + r.stdout.decode()[:200])
+
+# ---------- CONFIG SIGNAUX "MISE" (modifiable par variables d'environnement) ----------
+MODE = os.environ.get("MODE", "mise")                   # "mise" = 1 signal de mise par round | "strict" = ancien mode (signaux valides seulement)
+MISE_CFA = float(os.environ.get("MISE_CFA", "25"))      # montant conseille par pari
+COTE_MIN = float(os.environ.get("COTE_MIN", "1.30"))    # cote minimale du favori
+COTE_MAX = float(os.environ.get("COTE_MAX", "1.80"))    # cote maximale du favori
+MAX_SIGNALS = int(os.environ.get("MAX_SIGNALS", "1"))   # nombre de signaux envoyes par round (moins = mieux)
+
+def fr(x): return ("%.2f" % x).replace(".", ",")
+def cfa(x): return ("%d" % x) if float(x).is_integer() else ("%.2f" % x).replace(".", ",")
+
+def choisir_mises(evs):
+    """Favori 1X2 (cote entre COTE_MIN et COTE_MAX), match avec la plus faible marge du bookmaker en premier."""
+    cand = []
+    for e in evs:
+        try: o1, ox, o2 = float(e["odds_1"]), float(e["odds_X"]), float(e["odds_2"])
+        except (KeyError, ValueError, TypeError): continue
+        side = "1" if o1 <= o2 else "2"; cote = o1 if side == "1" else o2
+        if not (COTE_MIN <= cote <= COTE_MAX): continue
+        cand.append((1 / o1 + 1 / ox + 1 / o2 - 1, e, side, cote))
+    cand.sort(key=lambda t: t[0])
+    return cand[:MAX_SIGNALS]
+
+def message_mise(rid, choix):
+    L = ["📲 SIGNAL — Round %s" % rid]
+    for marge, e, side, cote in choix:
+        eq = e["home"] if side == "1" else e["away"]
+        L.append("\n⚽ %s vs %s\n🎯 Mise sur %s (%s gagne), cote %s, avec %s CFA." % (e["home"], e["away"], side, eq, fr(cote), cfa(MISE_CFA)))
+    return "\n".join(L)
 
 def verdict(d, mu1, mu2):
     if d == "SIGNAL VALIDE": return "SIGNAL VALIDE"
@@ -244,7 +273,13 @@ def scan(files, loop=False, max_min=340):
             # Vazio utilise les familles réellement présentes dans l'historique
             # et n'envoie que les marchés classés SIGNAL VALIDE.
             candidats = []
-            for e in evs:
+            if MODE == "mise":
+                choix = choisir_mises(evs)
+                if choix:
+                    msg = message_mise(rid, choix); print("\n" + msg); telegram(msg, chats=[PRIVATE_ID])
+                else:
+                    print("Aucun favori entre %.2f et %.2f dans ce round. Rien envoye." % (COTE_MIN, COTE_MAX))
+            for e in (evs if MODE != "mise" else []):
                 for m, cote, decision, ancien, recent in analyse(e, cells):
                     if decision != "SIGNAL VALIDE":
                         continue
@@ -263,7 +298,9 @@ def scan(files, loop=False, max_min=340):
                         % (e["home"], e["away"], pari, marche, cote, ancien * 100, recent * 100)
                     )
 
-            if candidats:
+            if MODE == "mise":
+                pass
+            elif candidats:
                 message = "🎯 VAZIO — SIGNAUX VALIDÉS\nRound : %s\n\n%s" % (
                     rid, "\n\n".join(candidats)
                 )
