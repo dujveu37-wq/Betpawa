@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Signaux de TEST (a noter sans miser) : 2 familles observees, NON validees.
 Usage: python scan.py [--loop] [--max-minutes N]   (les autres arguments sont ignores)
-Jeton du bot Telegram : variable d'environnement TELEGRAM_TOKEN."""
+Jeton du bot Telegram : TELEGRAM_TOKEN, sinon celui ecrit dans le code."""
 import datetime, os, subprocess, sys, time
 from collect import fetch, read_event, liste
 
 CHAT_ID = os.environ.get("TELEGRAM_PRIVATE_ID", "7219903652")
 
 def telegram(text):
-    tok = os.environ.get("TELEGRAM_TOKEN")
+    tok = os.environ.get("TELEGRAM_TOKEN") or "8152706388:AAHAHcZp39yuTyQg084rXbpChveWztlCPu0"
     if not tok:
         print("(Telegram non envoye : TELEGRAM_TOKEN absent)"); return
     r = subprocess.run(["curl", "-s", "-m", "20", "-X", "POST",
