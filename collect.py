@@ -3,8 +3,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 
-DIRECT = os.environ.get("GAME_URL") or "https://aviator-demo.spribegaming.com/?currency=USD&operator=demo&jurisdiction=CW&lang=EN&return_url=https%3A%2F%2Fspribe.co%2Fgames&user=38867&token=bNZ1cq2ZJ5ue7rsPxScLNXc0PmfxGrVo"
-OFFICIAL = "https://spribe.co/games/aviator"  # secours si le lien direct expire
+URL = os.environ.get("GAME_URL") or "https://demo.spribe.io/launch/aviator?currency=USD&lang=EN"
 SELECTOR = os.environ.get("SELECTOR", ".payouts-wrapper .payouts-block .payout")  # barre du haut, vérifié dans la console
 DURATION = int(os.environ.get("DURATION", 5 * 3600 + 1800))
 OUT = "data/rounds.csv"
@@ -37,20 +36,10 @@ def read_history(page):
                 return values
     return []
 
-def open_demo(page, direct=True):
-    page.goto(DIRECT if direct else OFFICIAL, timeout=90000)
+def open_demo(page):
+    # Ce lien de lancement redirige vers une nouvelle session de démo
+    page.goto(URL, timeout=90000)
     page.wait_for_timeout(15000)
-    if read_history(page):
-        return page
-    if direct:
-        return open_demo(page, direct=False)
-    for label in (r"^(yes|i am|i'm|confirm).*", r"play demo", r"^(yes|i am|i'm|confirm).*"):
-        try:
-            page.get_by_text(re.compile(label, re.I)).first.click(timeout=10000)
-            page.wait_for_timeout(5000)
-            page = page.context.pages[-1]
-        except Exception:
-            pass
     return page
 
 def new_items(old, cur):
