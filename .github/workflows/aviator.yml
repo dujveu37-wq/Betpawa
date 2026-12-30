@@ -1,0 +1,29 @@
+name: aviator
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "7 */6 * * *"
+concurrency:
+  group: aviator
+permissions:
+  contents: write
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && playwright install --with-deps chromium
+      - run: |
+          git config user.name "aviator-bot"
+          git config user.email "bot@users.noreply.github.com"
+      - run: python collect.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug
+          path: debug.png
+          if-no-files-found: ignore
