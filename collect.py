@@ -36,10 +36,17 @@ def read_history(page):
                 return values
     return []
 
+def log_errors(page):
+    short = lambda u: u.split("?")[0]  # sans les jetons
+    page.on("response", lambda r: r.status >= 400 and print("HTTP", r.status, short(r.url), flush=True))
+    page.on("requestfailed", lambda r: print("ECHEC", r.failure, short(r.url), flush=True))
+    page.on("console", lambda m: m.type == "error" and print("CONSOLE", m.text[:200], flush=True))
+
 def open_demo(page):
     # Ce lien de lancement redirige vers une nouvelle session de démo
     page.goto(URL, timeout=90000)
     page.wait_for_timeout(15000)
+    print("Page ouverte :", page.url.split("?")[0], flush=True)
     return page
 
 def new_items(old, cur):
@@ -72,7 +79,9 @@ def push():
 with sync_playwright() as p:
     browser = p.chromium.launch()
     ctx = browser.new_context()
-    page = open_demo(ctx.new_page())
+    page = ctx.new_page()
+    log_errors(page)
+    page = open_demo(page)
     start = last_push = last_seen = time.time()
     old, first = [], True
     while time.time() - start < DURATION:
@@ -85,7 +94,7 @@ with sync_playwright() as p:
                     first = False
                     print(values, flush=True)
             old, last_seen = cur, time.time()
-        if not old and time.time() - start > 600:
+        if not old and time.time() - start > 180:
             page.screenshot(path="debug.png")
             raise SystemExit("Aucun historique trouvé : voir debug.png")
         if time.time() - last_seen > 300:
